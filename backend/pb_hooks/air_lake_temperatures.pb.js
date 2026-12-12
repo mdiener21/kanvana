@@ -1,24 +1,5 @@
 cronAdd("fetch-air-lake-temperatures", "0 */2 * * *", () => {
   // JSVM hook callbacks execute in an isolated VM — file-level helpers are not in scope here.
-  function pad2(value) {
-    return value < 10 ? "0" + value : String(value);
-  }
-
-  function lastSundayUtc(year, month, hour) {
-    const date = new Date(Date.UTC(year, month + 1, 0, hour, 0, 0));
-    date.setUTCDate(date.getUTCDate() - date.getUTCDay());
-
-    return date;
-  }
-
-  function getViennaOffsetMinutes(date) {
-    const year = date.getUTCFullYear();
-    const dstStart = lastSundayUtc(year, 2, 1);
-    const dstEnd = lastSundayUtc(year, 9, 1);
-
-    return date >= dstStart && date < dstEnd ? 120 : 60;
-  }
-
   function formatViennaTimestamp(date) {
     const offsetMinutes = getViennaOffsetMinutes(date);
     const viennaTime = new Date(date.getTime() + offsetMinutes * 60 * 1000);
@@ -41,8 +22,27 @@ cronAdd("fetch-air-lake-temperatures", "0 */2 * * *", () => {
       pad2(absOffset % 60);
   }
 
+  function getViennaOffsetMinutes(date) {
+    const year = date.getUTCFullYear();
+    const dstStart = lastSundayUtc(year, 2, 1);
+    const dstEnd = lastSundayUtc(year, 9, 1);
+
+    return date >= dstStart && date < dstEnd ? 120 : 60;
+  }
+
+  function lastSundayUtc(year, month, hour) {
+    const date = new Date(Date.UTC(year, month + 1, 0, hour, 0, 0));
+    date.setUTCDate(date.getUTCDate() - date.getUTCDay());
+
+    return date;
+  }
+
+  function pad2(value) {
+    return value < 10 ? "0" + value : String(value);
+  }
+
   const collectionName = "air_lake_temperatures";
-  const hydroUrl = "https://hydrographie.ktn.gv.at/DE/repos/evoscripts/hydrografischer/getSeeWassertemperatur.es";
+  const hydroUrl = "https://info.ktn.gv.at/asp/hydro/daten/json/station/2001056.json";
   const weatherUrl = "https://api.open-meteo.com/v1/forecast?latitude=46.5923722&longitude=14.2705537&current=temperature_2m&timezone=Europe%2FVienna";
   const lakes = ["Wörthersee"];
   const airName = "Viktring";
@@ -74,22 +74,20 @@ cronAdd("fetch-air-lake-temperatures", "0 */2 * * *", () => {
     throw new Error("Open-Meteo request failed: HTTP " + weatherRes.statusCode);
   }
 
-  const items = Array.isArray(hydroRes.json) ? hydroRes.json : (hydroRes.json.data || []);
+  // Station 2001056 = Wörthersee (Pörtschach); the feed is a single station object.
+  const station = hydroRes.json || {};
   const collection = $app.findCollectionByNameOrId(collectionName);
 
   for (let lake of lakes) {
-    const entry = items.find((item) => item.gewasser === lake);
-
-    if (!entry) {
+    if (station.gewaesser !== lake) {
       console.log("No lake data found for " + lake);
       continue;
     }
 
-    const rawTemperature = String(entry.metrics2 || "0").replace(",", ".");
-    const temperature = parseFloat(rawTemperature);
+    const temperature = parseFloat(station.letzter_wert_wt);
 
     if (isNaN(temperature)) {
-      console.log("Invalid temperature for " + lake + ": " + rawTemperature);
+      console.log("Invalid temperature for " + lake + ": " + station.letzter_wert_wt);
       continue;
     }
 
@@ -111,7 +109,7 @@ cronAdd("fetch-air-lake-temperatures", "0 */2 * * *", () => {
     record.set("name", lake);
     record.set("temperature", temperature);
     record.set("recorded_date", recordedDate);
-    record.set("source", "hydrographie.ktn.gv.at");
+    record.set("source", "info.ktn.gv.at");
 
     $app.save(record);
 
@@ -147,4 +145,33 @@ cronAdd("fetch-air-lake-temperatures", "0 */2 * * *", () => {
   $app.save(airRecord);
 
   console.log("Saved air temperature: " + airTemperature + "C on " + recordedDate);
+});
+
+// Live Wörthersee reading for the site. The Land Kärnten feed sends no CORS
+// headers, so the browser cannot fetch it directly.
+routerAdd("GET", "/api/lake/woerthersee", (e) => {
+  const res = $http.send({
+    url: "https://info.ktn.gv.at/asp/hydro/daten/json/station/2001056.json",
+    method: "GET",
+    timeout: 10,
+  });
+
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    return e.json(502, { message: "Lake feed HTTP " + res.statusCode });
+  }
+
+  const station = res.json || {};
+  const temperature = parseFloat(station.letzter_wert_wt);
+
+  if (isNaN(temperature)) {
+    return e.json(502, { message: "No Wörthersee temperature in lake feed" });
+  }
+
+  e.response.header().set("Cache-Control", "public, max-age=300");
+  return e.json(200, {
+    name: "Wörthersee",
+    temperature: temperature,
+    time: station.letzter_wert_wt_date,
+    source: "CC-BY-4.0: Land Kärnten - data.gv.at",
+  });
 });
