@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The `fetch-air-lake-temperatures` cron reads Wörthersee water temperature from the Land Kärnten feed (info.ktn.gv.at), and a new `GET /api/lake/woerthersee` route serves the current reading.
+- The `fetch-air-lake-temperatures` cron reads Wörthersee water temperature from the Land Kärnten feed (info.ktn.gv.at), and a new `GET /api/lake/woerthersee` route serves the current reading (#374).
 
 ## [3.4.29] - 2026-11-26
 
