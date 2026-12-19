@@ -7,23 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.4.30] - 2026-12-12
+### Fixed
 
-### Changed
-
-- The `fetch-air-lake-temperatures` cron reads Wörthersee water temperature from the Land Kärnten feed (info.ktn.gv.at), and a new `GET /api/lake/woerthersee` route serves the current reading (#374).
-
-## [3.4.29] - 2026-11-26
-
-### Added
-
-- Board: “Syncing changes” appears while the board pulls updates from other devices (#362).
-
-## [3.4.28] - 2026-11-24
-
-### Changed
-
-- Maintenance updates.
+- Time tracking: Reports filtered to a project now show that project's customer's Balance (Logged, Target and +/−) instead of hiding it.
 
 ## [3.4.27] - 2026-11-23
 

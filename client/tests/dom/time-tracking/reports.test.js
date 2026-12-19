@@ -471,15 +471,19 @@ describe('balance card', () => {
     expect(kpi('Total')).toBe('3:00');
   });
 
-  test('a Project filter hides the card', () => {
-    mount({ weeklyHours: 40 });
+  test('a Project filter shows the Balance of the Project\'s Customer, across all its Projects', () => {
+    mount({ weeklyHours: 40, workWeeks: { c2: { weeklyHours: 20, workdays: [1, 2, 3, 4, 5] } } });
     choose(screen.getByLabelText('Filter report by customer'), 'c1');
-    expect(card().hidden).toBe(false);
     choose(screen.getByLabelText('Filter report by project'), 'p1');
-    expect(card().hidden).toBe(true);
-    expect(kpi('Total')).toBe('5:00');
-    choose(screen.getByLabelText('Filter report by project'), '');
+    expect(kpi('Total')).toBe('5:00'); // Website only
     expect(card().hidden).toBe(false);
+    expect(cardValue('Logged').textContent).toBe('5:30'); // all of Acme
+    expect(cardValue('Target').textContent).toBe('64:00');
+    expect(cardValue('Balance').textContent).toBe('−58:30');
+    choose(screen.getByLabelText('Filter report by customer'), 'c2');
+    choose(screen.getByLabelText('Filter report by project'), 'p3');
+    expect(cardValue('Logged').textContent).toBe('3:00'); // Globex, not the Default customer
+    expect(cardValue('Target').textContent).toBe('32:00');
   });
 
   test('is hidden for a future period', () => {
@@ -606,14 +610,19 @@ describe('year balance card', () => {
     expect(cardValue('Balance').textContent).toBe('−7:00');
   });
 
-  test('is hidden for a Project filter, a future year and a year before the first entry', () => {
+  test('a Project filter keeps its Customer\'s year Balance', () => {
+    mount({ weeklyHours: 40 });
+    fireEvent.click(periodButton('Year'));
+    choose(screen.getByLabelText('Filter report by customer'), 'c1');
+    choose(screen.getByLabelText('Filter report by project'), 'p2');
+    expect(cardValue('Target').textContent).toBe('64:00');
+    expect(cardValue('Balance').textContent).toBe('−58:30');
+  });
+
+  test('is hidden for a future year and a year before the first entry', () => {
     mount({ weeklyHours: 40 });
     fireEvent.click(periodButton('Year'));
     expect(card().hidden).toBe(false);
-    choose(screen.getByLabelText('Filter report by customer'), 'c1');
-    choose(screen.getByLabelText('Filter report by project'), 'p2');
-    expect(card().hidden).toBe(true);
-    choose(screen.getByLabelText('Filter report by customer'), '');
     panel.nextPeriod();
     expect(card().hidden).toBe(true);
     panel.prevPeriod();
