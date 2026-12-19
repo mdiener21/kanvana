@@ -121,9 +121,10 @@ test('Reports shows where the month went, by keyboard and buttons', async ({ pag
   await expect(cardValue(page, 'Logged')).toHaveText('2:00');
   await expect(cardValue(page, 'Target')).toHaveText('4:00');
   await expect(cardValue(page, 'Balance')).toHaveText('−2:00');
-  // A Target belongs to a Customer, not to one of its Projects.
+  // A Target belongs to a Customer, so a Project filter shows its Customer's Balance.
   await page.getByLabel('Filter report by project').selectOption({ label: 'Support' });
-  await expect(card).toBeHidden();
+  await expect(card).toBeVisible();
+  await expect(cardValue(page, 'Balance')).toHaveText('−2:00');
   await customerFilter.selectOption({ label: 'Acme' });
   await expect(kpi(page, 'Total')).toHaveText('1:00');
   await expect(kpi(page, 'Entries')).toHaveText('1');

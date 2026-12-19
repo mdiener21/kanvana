@@ -211,9 +211,10 @@ See the [glossary](../../CONTEXT.md#time-tracking-glossary) for Untracked gap.
     entries, against its Work week, from its first entry, stopping at its last while archived)
   - Unfiltered: the default customer's Balance, matching the "This week" badge; hidden with no
     default customer
-  - Hidden while a project filter is active (a Target belongs to a customer's whole Work week), when
-    the customer shown has no Weekly hours, and when the period has no Target (future, or entirely
-    before the customer's first Time Entry)
+  - Filtered to a project: that project's customer's Balance across all its projects (a Target
+    belongs to a customer's whole Work week), so Logged can differ from the Total KPI
+  - Hidden when the customer shown has no Weekly hours, and when the period has no Target (future,
+    or entirely before the customer's first Time Entry)
   - Logged on the card is the customer's, so with no filter it can differ from the Total KPI, which
     counts every customer
   - For the year this is the year Target and Balance (2026 at 40h over Mon–Fri: Target 2088h 00m
@@ -386,7 +387,7 @@ ignored while an input is focused.
   hours nor Workdays, and a stored legacy value gives no badge; "This week"
   badge visibility and live updates; Reports Week | Month switch, navigation and persisted choice,
   week chart and table, balance card values, sign / colour and visibility rules (default customer
-  unfiltered, the filtered customer live, hidden under a project filter, without a default customer
+  unfiltered, the filtered customer live, the project's customer under a project filter, hidden without a default customer
   or Weekly hours); badge opens the current week
 - Unit (Ledger): untracked gaps per day (overlaps merge, < 5 min dropped, midnight-crossing entry,
   single entry, no entries); entry bar Start default continuing from today's latest End
@@ -402,7 +403,7 @@ ignored while an input is focused.
   month and year; a Monday at 40h shows an 8h Target, and unticking Friday raises it to 10h
 - E2E (desktop, Reports): two customers with different Work weeks; unfiltered the card shows the
   default customer's Balance, the customer filter switches it to that customer's, and a project
-  filter hides it
+  filter keeps that customer's
 - E2E (desktop, Work week): two customers with different Work weeks; the badge follows the default
   customer and its Work week, another customer's entry changes totals only; an archived customer's
   Work week stays editable; with two customers the badge opens Reports, whose customer filter

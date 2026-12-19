@@ -11,6 +11,7 @@ import { filterEntries, mountEntryFilter } from './timetracking-filter.js';
 import { formatDuration, formatYmd, formatShortWeekday, formatShortMonth, formatMonthYear, HOUR_MS } from './timetracking-time.js';
 import { summarizePeriod, currentPeriod, shiftPeriod, isSamePeriod, WEEK, MONTH, YEAR } from './timetracking-report.js';
 import { showBalance } from './timetracking-balance.js';
+import { projectById } from './timetracking-model.js';
 
 echarts.use([GridComponent, LegendComponent, TooltipComponent, BarChart, CanvasRenderer]);
 
@@ -161,10 +162,10 @@ const createEChart = (element) => echarts.init(element);
 
 const isVisible = (element) => !element.closest('[hidden]');
 
-// The Customer whose Balance the card shows: the filtered one, else the Default customer. A Project
-// filter has none: a Target belongs to a Customer's whole Work week, not to one of its Projects.
-const balanceCustomerOf = ({ customerId, projectId }, { defaultCustomerId }) =>
-  projectId ? null : customerId || defaultCustomerId || null;
+// The Customer whose Balance the card shows: the filtered Project's or Customer's, else the Default
+// customer. A Target belongs to a Customer's whole Work week, so a Project filter shows its Customer's.
+const balanceCustomerOf = (tt, { customerId, projectId }, { defaultCustomerId }) =>
+  projectId ? projectById(tt, projectId)?.customerId ?? null : customerId || defaultCustomerId || null;
 
 export function mountReportsPanel(container, { timeTracking, createChart = createEChart }) {
   container.innerHTML = PANEL_HTML;
@@ -229,7 +230,7 @@ export function mountReportsPanel(container, { timeTracking, createChart = creat
     summary = summarizePeriod(tt, filterEntries(tt, activeFilter), period, {
       tz: prefs.tz,
       now: prefs.now,
-      balanceCustomerId: balanceCustomerOf(activeFilter, timeTracking.settings())
+      balanceCustomerId: balanceCustomerOf(tt, activeFilter, timeTracking.settings())
     });
     const name = summary.label;
     label.textContent = name;

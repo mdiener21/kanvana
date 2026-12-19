@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Time tracking: Reports filtered to a project now show that project's customer's Balance (Logged, Target and +/−) instead of hiding it.
+
 ## [3.4.27] - 2026-11-23
 
 ### Fixed
