@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.32] - 2026-12-27
+
+### Changed
+
+- Maintenance updates.
+
 ## [3.4.31] - 2026-12-19
 
 ### Fixed
