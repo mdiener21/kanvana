@@ -15,4 +15,5 @@ What the app does is in the [README](../README.md). This folder holds the guides
 - [AGENTS.md](../AGENTS.md): setup, commands, layout and the AI development workflow
 - [CONTEXT.md](../CONTEXT.md): domain model and glossary
 - [adr/](adr/): architecture decisions
+- [Modular platform plan](plans/modular-platform/00-vision.md) for future applications, shared Contacts, Activities and agent APIs
 - [Specs](specification-kanban.md): short reference for feature rules and edge cases
