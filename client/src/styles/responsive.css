@@ -183,6 +183,7 @@
 
   /* Phone tab order is the markup order (layout.css reorders for desktop) */
   #timetracking-quick-btn,
+  .module-quick-btn,
   #notifications-quick-btn,
   #desktop-menu-btn { order: 0; }
 

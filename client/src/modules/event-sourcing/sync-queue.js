@@ -3,6 +3,7 @@
 // parallel, and flips synced=true on success. Never rolls back local state:
 // a PB rejection leaves the event queued for a tiered retry.
 
+import { isLocalOnlyScope } from '../../core/registry.ts';
 import { EVENT_EMITTED, off, on } from '../events.js';
 import { getPb, isAuthenticated, getUser } from '../sync.js';
 import { getDataOwner, getUnsyncedEvents, markEventSynced } from '../idb-store.js';
@@ -31,6 +32,10 @@ let _emittedHandler = null;
 let _inFlightDrain = null;
 let _retrying = false;
 let _peerRetrying = false; // the leader tab's, in a follower tab (#222)
+
+async function getQueuedEvents() {
+  return (await getUnsyncedEvents()).filter((event) => !isLocalOnlyScope(event.scope));
+}
 
 function notifySyncStatusChanged() {
   if (typeof window !== 'undefined') {
@@ -149,7 +154,7 @@ async function runDrain() {
   const stopped = () => generation !== _generation;
   const pb = getPb();
   // Events belong to the Data Owner, whoever is signed in by now; another tab can change the auth store mid-drain (ADR-0006).
-  const [ownerId, unsynced] = await Promise.all([getDataOwner(), getUnsyncedEvents()]);
+  const [ownerId, unsynced] = await Promise.all([getDataOwner(), getQueuedEvents()]);
   const accountChanged = () => !ownerId || getUser()?.id !== ownerId;
   const events = unsynced.sort((a, b) => compareHlc(a.hlc, b.hlc));
   if (stopped() || accountChanged()) return;
@@ -222,7 +227,7 @@ export function _setTimingForTesting({ debounceMs, maxInFlight, backoff, schedul
 // Public snapshot of queue health for the header sync indicator (#115).
 // depth = events still unsynced; retrying = network/5xx backoff in progress.
 export async function getSyncStatus() {
-  const depth = (await getUnsyncedEvents()).length;
+  const depth = (await getQueuedEvents()).length;
   return { depth, retrying: _retrying || _peerRetrying };
 }
 

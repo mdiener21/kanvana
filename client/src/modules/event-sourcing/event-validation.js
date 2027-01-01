@@ -1,5 +1,6 @@
 // Synchronous, because local projection is (ADR-0005).
 
+import { projectionForScope } from '../../core/registry.ts';
 import { DEFAULT_COLUMN_COLOR, EVENT_SCOPE, TT_COLOR_PALETTE } from '../constants.js';
 import { isHexColor, normalizeHexColor } from '../normalize.js';
 import {
@@ -82,15 +83,25 @@ function isValidHlc(hlc) {
     && isNonEmptyString(hlc.nodeId);
 }
 
-function findProblem(event) {
+// What a module may rely on before it decodes the rest (module-contracts.ts).
+function findModuleEnvelopeProblem(event) {
+  if ((event.board_id ?? null) !== null) return 'module event with a board_id';
+  if (typeof event.entity_id !== 'string') return 'missing entity_id';
+  if (typeof event.at !== 'string') return 'missing at';
+  if (!isPlainObject(event.actor) || typeof event.actor.type !== 'string') return 'malformed actor';
+  return null;
+}
+
+function findProblem(event, projection) {
   if (!isPlainObject(event)) return 'not an object';
   if (!isNonEmptyString(event.id)) return 'missing id';
-  if (typeof event.type !== 'string' || !EVENT_TYPES.has(event.type)) return 'unknown type';
+  if (typeof event.type !== 'string' || (!projection && !EVENT_TYPES.has(event.type))) return 'unknown type';
   if (!isValidHlc(event.hlc)) return 'malformed hlc';
   if (event.hlc.wallTime > Date.now() + MAX_DRIFT_MS) return 'hlc too far in the future';
-  if (!SCOPES.has(event.scope)) return 'unknown scope';
+  if (!projection && !SCOPES.has(event.scope)) return 'unknown scope';
   if (event.scope === EVENT_SCOPE.BOARD && !isNonEmptyString(event.board_id)) return 'board event without board_id';
   if (!isPlainObject(event.payload)) return 'payload is not an object';
+  if (projection) return findModuleEnvelopeProblem(event);
   const { requires } = EVENT_TYPES.get(event.type);
   if (requires && !isPlainObject(event.payload[requires])) return `payload.${requires} is not an object`;
   return null;
@@ -133,11 +144,19 @@ function logRejection(event, problem) {
   console.error(`[Kanvana] Rejected event ${id ?? '(no id)'} (${String(event?.type)}): ${problem}`);
 }
 
+function decodeModuleEvent(projection, event) {
+  const decoded = projection.decodeEvent({ ...event, board_id: null });
+  if (decoded.kind === 'valid') return decoded.value;
+  logRejection(event, decoded.kind === 'invalid' ? decoded.reason : `not supported by this version's ${projection.scope} module`);
+  return null;
+}
+
 export function validateEvent(event) {
-  const problem = findProblem(event);
+  const projection = projectionForScope(event?.scope);
+  const problem = findProblem(event, projection);
   if (problem) {
     logRejection(event, problem);
     return null;
   }
-  return sanitise(event);
+  return projection ? decodeModuleEvent(projection, event) : sanitise(event);
 }

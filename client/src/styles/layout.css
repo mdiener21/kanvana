@@ -115,7 +115,8 @@
 }
 
 /* The markup is in phone tab order; the desktop header keeps clock, bell, menu */
-#timetracking-quick-btn { order: 1; }
+#timetracking-quick-btn,
+.module-quick-btn { order: 1; }
 #notifications-quick-btn { order: 2; }
 #desktop-menu-btn { order: 3; }
 

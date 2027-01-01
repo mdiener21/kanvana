@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CRM: an optional module for accounts, contacts, sales pipeline and follow-ups, with Excel workbook import and backup. Turn it on in Settings → Modules; its data stays on this device and does not sync yet (#389).
+
 ## [3.4.32] - 2026-12-27
 
 ### Changed

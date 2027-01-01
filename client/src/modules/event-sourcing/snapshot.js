@@ -1,3 +1,4 @@
+import { isLocalOnlyScope, projectionForScope, registeredProjections } from '../../core/registry.ts';
 import { openStore, writeIfDataCurrent, EVENTS_STORE, SNAPSHOTS_STORE } from '../idb-store.js';
 import { createProjectionState, createTimeTrackingState } from '../reducer.js';
 import { compareHlc } from './hlc.js';
@@ -15,7 +16,8 @@ export const TIMETRACKING_SNAPSHOT_KEY = '__timetracking__';
 // sentinel key; board scope (or none, on legacy events) is keyed by board_id.
 const SNAPSHOT_KEY_BY_SCOPE = new Map([
   [EVENT_SCOPE.GLOBAL, GLOBAL_SNAPSHOT_KEY],
-  [EVENT_SCOPE.TIMETRACKING, TIMETRACKING_SNAPSHOT_KEY]
+  [EVENT_SCOPE.TIMETRACKING, TIMETRACKING_SNAPSHOT_KEY],
+  ...registeredProjections().map((projection) => [projection.scope, projection.snapshotKey])
 ]);
 
 const SCOPE_BY_SNAPSHOT_KEY = new Map([...SNAPSHOT_KEY_BY_SCOPE].map(([scope, key]) => [key, scope]));
@@ -32,6 +34,12 @@ export function snapshotKeyForEvent(event) {
 // Inverse of snapshotKeyForEvent: any non-sentinel key is a board id.
 export function scopeForSnapshotKey(key) {
   return SCOPE_BY_SNAPSHOT_KEY.get(key) ?? EVENT_SCOPE.BOARD;
+}
+
+// Another device may run a newer version: a sentinel key this one doesn't know is no board id, and a local-only scope takes nothing in.
+export function acceptsRemoteSnapshot(key) {
+  const scope = SCOPE_BY_SNAPSHOT_KEY.get(key);
+  return scope ? !isLocalOnlyScope(scope) : !/^__.*__$/.test(key);
 }
 
 function eventMatchesSnapshotScope(key, event) {
@@ -64,9 +72,27 @@ export function serializeState(state) {
     settings: state.settings && typeof state.settings === 'object' ? state.settings : {},
     globalSettings: state.globalSettings && typeof state.globalSettings === 'object' ? state.globalSettings : {},
     timeTracking: createTimeTrackingState(state.timeTracking),
+    ...(Object.keys(state.modules ?? {}).length > 0 && { modules: state.modules }),
     appliedEventIds: [...(state.appliedEventIds instanceof Set ? state.appliedEventIds : [])],
     taskTombstones: [...(state.taskTombstones instanceof Set ? state.taskTombstones : [])]
   };
+}
+
+// Null when a module's part can't be read, which must not pass for an empty one.
+export function restoreState(payload) {
+  const modules = {};
+  for (const { scope, decodeState } of registeredProjections()) {
+    if (payload.modules?.[scope] === undefined) continue;
+    const decoded = decodeState(payload.modules[scope]);
+    if (decoded.kind !== 'valid') return null;
+    modules[scope] = decoded.value;
+  }
+  return createProjectionState({
+    ...payload,
+    modules,
+    appliedEventIds: new Set(Array.isArray(payload.appliedEventIds) ? payload.appliedEventIds : []),
+    taskTombstones: new Set(Array.isArray(payload.taskTombstones) ? payload.taskTombstones : [])
+  });
 }
 
 export async function saveSnapshot(key, state, hlc) {
@@ -82,12 +108,15 @@ export async function loadSnapshot(key) {
   const record = await db.get(SNAPSHOTS_STORE, key);
   if (!record) return null;
   const { payload, hlc, at } = record;
-  const state = createProjectionState({
-    ...payload,
-    appliedEventIds: new Set(Array.isArray(payload.appliedEventIds) ? payload.appliedEventIds : []),
-    taskTombstones: new Set(Array.isArray(payload.taskTombstones) ? payload.taskTombstones : [])
-  });
+  const state = restoreState(payload);
+  if (!state) throw new Error(`[Kanvana] The stored snapshot ${key} can't be read by this version`);
   return { state, hlc, at };
+}
+
+// A local-only event is never pushed, so it waits for no server; one this version can't read stays for the one that can.
+function isCollectable(event) {
+  if (!isLocalOnlyScope(event.scope)) return event.synced === true;
+  return projectionForScope(event.scope).decodeEvent(event).kind === 'valid';
 }
 
 // An unpushed event was never seen by the server (#176); one inside the window may order a late one in (#179).
@@ -96,8 +125,8 @@ export async function gcEvents(key, snapshotHlc, now = Date.now()) {
   const all = await db.getAll(EVENTS_STORE);
   await writeIfDataCurrent(EVENTS_STORE, (store) => {
     for (const event of all) {
-      if (event.synced !== true || !isOlderThanGraceWindow(event.hlc, now)) continue;
-      if (eventMatchesSnapshotScope(key, event) && compareHlc(event.hlc, snapshotHlc) <= 0) store.delete(event.id);
+      if (!isOlderThanGraceWindow(event.hlc, now) || !eventMatchesSnapshotScope(key, event)) continue;
+      if (compareHlc(event.hlc, snapshotHlc) <= 0 && isCollectable(event)) store.delete(event.id);
     }
   });
 }

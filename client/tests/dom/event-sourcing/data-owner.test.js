@@ -349,6 +349,71 @@ describe('switching accounts on one browser (ADR-0006)', () => {
   }, 30000);
 });
 
+describe('switching accounts with data that exists only on this device (#389)', () => {
+  const crmState = (accounts) => ({ version: 1, records: { account: accounts } });
+  const account = { 'account-1': { name: 'Example University', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } };
+
+  const seedWithCrm = (state, data = {}) => async (modules) => {
+    await seedOwnedBy(USER_A, data)(modules);
+    const db = await modules.idb.openStore();
+    await db.put(modules.idb.KV_STORE, state, 'kanvana:crm');
+  };
+  const message = () => document.getElementById('dialog-modal-message').textContent;
+  const confirmText = () => document.getElementById('dialog-confirm-btn').textContent;
+
+  it('asks before deleting CRM data whose events are long gone, and says that signing back in can not recover it', async () => {
+    serveBackend();
+    await openPage({ user: USER_B, seed: seedWithCrm(crmState(account)) });
+    await waitFor(() => expect(promptIsOpen()).toBe(true));
+
+    expect(message()).toContain('CRM data');
+    expect(message()).toContain('exists only on this device');
+    expect(message()).toContain("signing back in can't recover it");
+    expect(message()).not.toContain('unsynced');
+    expect(confirmText()).toBe('Delete CRM data and continue');
+    expect(reloads).toBe(0);
+
+    document.getElementById('dialog-confirm-btn').click();
+    await waitFor(() => expect(reloads).toBe(1));
+    expect(await ownerOnDisk()).toBe(USER_B.id);
+  }, 30000);
+
+  it('counts only the changes the server could still take, and keeps the CRM data on Cancel', async () => {
+    serveBackend();
+    const seed = seedWithCrm(crmState(account), { unsynced: ['evt-1'] });
+    await openPage({
+      user: USER_B,
+      seed: async (modules) => {
+        await seed(modules);
+        await modules.idb.persistEvent({ ...localEvent('crm-1'), type: 'crm_account.deleted', scope: 'crm', board_id: null, entity_id: 'account-2', payload: {} });
+      },
+    });
+    await waitFor(() => expect(promptIsOpen()).toBe(true));
+
+    expect(message()).toContain('1 unsynced change from');
+    expect(confirmText()).toBe('Discard 1 unsynced change and CRM data and continue');
+    document.getElementById('dialog-cancel-btn').click();
+
+    await waitFor(() => expect(page.sync.isAuthenticated()).toBe(false));
+    expect(Object.keys(page.storage.loadModuleState('crm').records.account)).toEqual(['account-1']);
+    expect(reloads).toBe(0);
+  }, 30000);
+
+  it('asks when the stored CRM data is from a newer version', async () => {
+    serveBackend();
+    await openPage({ user: USER_B, seed: seedWithCrm({ version: 99 }) });
+    await waitFor(() => expect(promptIsOpen()).toBe(true));
+    expect(confirmText()).toBe('Delete CRM data and continue');
+  }, 30000);
+
+  it('does not ask about a CRM that was never used', async () => {
+    serveBackend();
+    await openPage({ user: USER_B, seed: seedWithCrm(crmState({})) });
+    await waitFor(() => expect(reloads).toBe(1));
+    expect(promptIsOpen()).toBe(false);
+  }, 30000);
+});
+
 describe('what a wipe keeps and removes', () => {
   it('removes account data and derived state, and keeps what belongs to the browser', async () => {
     serveBackend();

@@ -1,3 +1,4 @@
+import { projectionForScope } from '../core/registry.ts';
 import { EVENT_SCOPE, isDoneColumn } from './constants.js';
 import { isCustomerInUse, isProjectInUse } from './timetracking-model.js';
 
@@ -28,6 +29,7 @@ export function createProjectionState(seed = {}) {
     settings: seed.settings && typeof seed.settings === 'object' ? seed.settings : {},
     globalSettings: seed.globalSettings && typeof seed.globalSettings === 'object' ? seed.globalSettings : {},
     timeTracking: createTimeTrackingState(seed.timeTracking),
+    modules: isPlainObject(seed.modules) ? seed.modules : {},
     appliedEventIds: seed.appliedEventIds instanceof Set ? new Set(seed.appliedEventIds) : new Set(),
     taskTombstones: seed.taskTombstones instanceof Set ? new Set(seed.taskTombstones) : new Set()
   };
@@ -424,11 +426,26 @@ const handlers = {
   'time_entry.deleted': applyTimeEntryDeleted
 };
 
+// An optional application folds its own events (#389); the same state back means the event changed nothing.
+function moduleHandler(projection) {
+  return (state, event) => {
+    const before = state.modules[projection.scope] ?? projection.initialState();
+    const after = projection.reduce(before, event);
+    return after === before ? state : { ...state, modules: { ...state.modules, [projection.scope]: after } };
+  };
+}
+
+function handlerFor(event) {
+  const projection = projectionForScope(event.scope);
+  if (projection) return moduleHandler(projection);
+  return Object.hasOwn(handlers, event.type) ? handlers[event.type] : null;
+}
+
 // A run's working state (`copy` = identity) already has its own applied ids, so it can take many events in turn.
 function applyOne(state, event, copy) {
   if (state.appliedEventIds.has(event.id)) return state;
 
-  const handler = Object.hasOwn(handlers, event.type) ? handlers[event.type] : null;
+  const handler = handlerFor(event);
   if (!handler) {
     console.warn(`Unknown event type: ${event.type}`);
     return state;

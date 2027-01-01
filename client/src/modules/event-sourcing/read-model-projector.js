@@ -1,3 +1,4 @@
+import { isLocalOnlyScope, projectionForScope, registeredProjections } from '../../core/registry.ts';
 import { applyEvent, applyEvents, createProjectionState, createTimeTrackingState } from '../reducer.js';
 import {
   EVENTS_STORE, KV_STORE, READ_MODEL_STORE, SNAPSHOTS_STORE, flushPendingPersists, getDbRef, keyFor, openStore, persistEvent,
@@ -52,7 +53,9 @@ function emptyState() {
     snapshotAppliedIds: {},  // { [boardId]: Set<eventId> } — applied ids held by the board's latest snapshot
     newestAppliedHlc: {},  // { [scopeKey]: hlc } — newest event folded into each key's view (#179)
     globalSettings: null,
-    timeTracking: null
+    timeTracking: null,
+    modules: Object.fromEntries(registeredProjections().map((projection) => [projection.scope, projection.initialState()])),
+    pausedScopes: new Set()  // modules whose stored data this version can't read, so must not touch
   };
 }
 
@@ -95,22 +98,57 @@ export function createReadModelProjector(ctx) {
     return parsed ? normalizeGlobalSettings(parsed) : {};
   }
 
+  // Where a boardless scope's view sits in this state (read, stored, write) and in a projection (seed, pick).
+  function fieldSlot(field) {
+    return {
+      read: () => state[field],
+      stored: () => state[field],
+      write: (value) => { state[field] = value; },
+      seed: (value) => ({ [field]: value }),
+      pick: (projected) => projected[field]
+    };
+  }
+
+  function moduleSlot({ scope, persistKey, initialState }) {
+    return {
+      persistKey,
+      read: () => state.modules[scope],
+      stored: () => state.modules[scope],
+      write: (value) => { state.modules[scope] = value; },
+      seed: (value) => ({ modules: { [scope]: value ?? initialState() } }),
+      pick: (projected) => projected.modules[scope],
+      foldBase: (snapshotState) => snapshotState?.modules[scope],
+      normalize: (value) => value
+    };
+  }
+
+  // Another tab may run a newer version, so stored events are decoded like incoming ones; what this version can't read waits for that one.
+  function readableEvents(events) {
+    return events.flatMap((event) => {
+      const projection = projectionForScope(event.scope);
+      if (!projection) return [event];
+      if (state.pausedScopes.has(event.scope)) return [];
+      const decoded = projection.decodeEvent(event);
+      return decoded.kind === 'valid' ? [decoded.value] : [];
+    });
+  }
+
   // With `live`, global settings (merged field by field) keep live fields under the snapshot's.
   const boardlessSlots = new Map([
     [EVENT_SCOPE.GLOBAL, {
-      field: 'globalSettings',
+      ...fieldSlot('globalSettings'),
       persistKey: globalSettingsKey,
-      seed: loadGlobalSettings,
+      read: loadGlobalSettings,
       foldBase: (snapshotState, live) => ({ ...(live ? loadGlobalSettings() : {}), ...(snapshotState?.globalSettings || {}) }),
       normalize: (value) => value || {}
     }],
     [EVENT_SCOPE.TIMETRACKING, {
-      field: 'timeTracking',
+      ...fieldSlot('timeTracking'),
       persistKey: timeTrackingKey,
-      seed: () => state.timeTracking,
       foldBase: (snapshotState) => snapshotState?.timeTracking,
       normalize: createTimeTrackingState
-    }]
+    }],
+    ...registeredProjections().map((projection) => [projection.scope, moduleSlot(projection)])
   ]);
 
   // The one copy of the scope state (#280); overlapping batches, or nested commits, share one.
@@ -133,14 +171,15 @@ export function createReadModelProjector(ctx) {
   function hasApplied(event) {
     const key = boardlessSlots.has(event.scope) ? snapshotKeyForEvent(event) : event.board_id;
     if (typeof key !== 'string' || !key) return false;
-    return Boolean(batch?.pending.get(key)?.ids.has(event.id)) || boardMemory(key).appliedEventIds.has(event.id);
+    if (batch?.pending.get(key)?.ids.has(event.id) || snapshotAppliedIds(key).has(event.id)) return true;
+    return (safeParseArray(state.appliedEventIds[key]) || []).includes(event.id);
   }
 
   // A deleted board's events must not revive it.
   function missedEvents(events) {
     const deleted = new Set(events.filter((event) => event.type === 'board.deleted').map((event) => event.board_id));
     const removedHere = (boardId) => deleted.has(boardId) && !state.boards.some((board) => board.id === boardId);
-    return events.filter((event) => !hasApplied(event) && (boardlessSlots.has(event.scope) || !removedHere(event.board_id)));
+    return readableEvents(events).filter((event) => !hasApplied(event) && (boardlessSlots.has(event.scope) || !removedHere(event.board_id)));
   }
 
   function noteApplied(key, hlc, { batched = false } = {}) {
@@ -165,7 +204,7 @@ export function createReadModelProjector(ctx) {
     const closing = commit;
     commit = null;
     try {
-      closing.boardless.forEach(({ slot, viewChanged }, key) => persistBoardless(slot, key, viewChanged));
+      persistAllBoardless(closing);
       persistTouched(closing);
     } finally {
       onClosed?.({ changed: closing.changed, stored: closing.stored });
@@ -187,6 +226,10 @@ export function createReadModelProjector(ctx) {
     return true;
   }
 
+  function persistAllBoardless({ boardless }) {
+    boardless.forEach(({ slot, viewChanged }, key) => persistBoardless(slot, key, viewChanged));
+  }
+
   function persistTouched({ boards, newestApplied }) {
     if (newestApplied) schedulePersist(newestAppliedKey, { ...state.newestAppliedHlc });
     persistBoards();
@@ -194,12 +237,14 @@ export function createReadModelProjector(ctx) {
   }
 
   function beginBatch() {
-    batch ??= { depth: 0, boards: new Set(), saved: new Set(), dropped: new Set(), newestApplied: false, pending: new Map(), changed: false };
+    batch ??= { depth: 0, boards: new Set(), boardless: new Map(), saved: new Set(), dropped: new Set(), newestApplied: false, pending: new Map(), changed: false };
     batch.depth += 1;
   }
 
   function persistBatch() {
     applyAllPending();
+    persistAllBoardless(batch);
+    batch.boardless.clear();
     persistTouched(batch);
     batch.boards.forEach((boardId) => batch.saved.add(boardId));
     batch.boards.clear();
@@ -231,12 +276,12 @@ export function createReadModelProjector(ctx) {
     const slot = boardlessSlots.get(event.scope);
     if (slot) {
       const key = snapshotKeyForEvent(event);
-      const seeded = createProjectionState({ [slot.field]: slot.seed() });
+      const seeded = createProjectionState(slot.seed(slot.read()));
       const projected = applyEvent(seeded, event);
-      const changed = projected[slot.field] !== seeded[slot.field];
+      const changed = slot.pick(projected) !== slot.pick(seeded);
       const appliedIds = [...(safeParseArray(state.appliedEventIds[key]) || []), event.id];
-      writeBoardless(slot, key, changed ? projected[slot.field] : undefined, appliedIds);
-      noteApplied(key, event.hlc);
+      writeBoardless(slot, key, changed ? slot.pick(projected) : undefined, appliedIds, { batched });
+      noteApplied(key, event.hlc, { batched: batched && Boolean(batch) });
       checkAndScheduleSnapshot(key, { fold: (snapshot, events) => fold(key, snapshot, events), onSaved: onSnapshotSaved });
       return changed;
     }
@@ -336,9 +381,9 @@ export function createReadModelProjector(ctx) {
     const slot = boardlessSlots.get(scopeForSnapshotKey(key));
     if (slot) {
       return applyEvents(createProjectionState({
-        [slot.field]: slot.foldBase(base, live),
+        ...slot.seed(slot.foldBase(base, live)),
         appliedEventIds: base?.appliedEventIds
-      }), events);
+      }), readableEvents(events));
     }
     return applyEvents(createProjectionState({
       boards: (base?.boards || []).filter((board) => board.id === key),
@@ -365,7 +410,7 @@ export function createReadModelProjector(ctx) {
     const slot = boardlessSlots.get(scopeForSnapshotKey(key));
     if (slot) {
       if (snapshot) state.snapshotAppliedIds[key] = new Set(snapshot.state.appliedEventIds);
-      writeBoardless(slot, key, slot.normalize(projected[slot.field]), projected.appliedEventIds);
+      writeBoardless(slot, key, slot.normalize(slot.pick(projected)), projected.appliedEventIds);
       noteApplied(key, newest);
       return true;
     }
@@ -429,17 +474,18 @@ export function createReadModelProjector(ctx) {
 
   // The view and its applied ids are written together, so a stale tab's copy leaves its gap detectable.
   // An undefined `value` means the event changed nothing: only its id is remembered (#138).
-  function writeBoardless(slot, key, value, appliedIds) {
+  function writeBoardless(slot, key, value, appliedIds, { batched = false } = {}) {
     const viewChanged = value !== undefined;
-    if (viewChanged) state[slot.field] = value;
+    if (viewChanged) slot.write(value);
     setAppliedIds(key, appliedIds);
-    if (!commit) return persistBoardless(slot, key, viewChanged);
-    const pending = commit.boardless.get(key);
-    commit.boardless.set(key, { slot, viewChanged: viewChanged || Boolean(pending?.viewChanged) });
+    const scope = commit ?? (batched ? batch : null);
+    if (!scope) return persistBoardless(slot, key, viewChanged);
+    const pending = scope.boardless.get(key);
+    scope.boardless.set(key, { slot, viewChanged: viewChanged || Boolean(pending?.viewChanged) });
   }
 
   function persistBoardless(slot, key, viewChanged) {
-    if (viewChanged) schedulePersist(slot.persistKey, state[slot.field]);
+    if (viewChanged) schedulePersist(slot.persistKey, slot.stored());
     scheduleReadModelPersist(key, 'appliedEventIds', state.appliedEventIds[key]);
   }
 
@@ -604,6 +650,7 @@ export function createReadModelProjector(ctx) {
   }
 
   function commitEvent(event, origin, { batched = false } = {}) {
+    if (state.pausedScopes.has(event.scope)) return Promise.resolve();
     const local = origin === EVENT_ORIGIN.LOCAL;
     const order = projecting ? classify(event) : null;
     // A late local edit still shows at once; the rebuild then puts it in order.
@@ -619,7 +666,8 @@ export function createReadModelProjector(ctx) {
 
   function storeEvent(event, local, batched) {
     let heldByCommit = false;
-    const persisted = persistEvent({ ...event, synced: !local })
+    // A tab still on an older version pushes whatever is unsynced, so a local-only event is stored as needing no push (#389).
+    const persisted = persistEvent({ ...event, synced: !local || isLocalOnlyScope(event.scope) })
       .then(() => flushPendingPersists())
       .then(() => {
         // Other tabs and the queue read the store, so they may only hear of an event once it is there.
@@ -661,7 +709,7 @@ export function createReadModelProjector(ctx) {
     const lateKeys = new Set();
     beginBatch();
     try {
-      for (const event of [...events].sort((a, b) => compareHlc(a.hlc, b.hlc))) {
+      for (const event of readableEvents(events).sort((a, b) => compareHlc(a.hlc, b.hlc))) {
         // Or the next local edit here could sort before an event this tab already shows.
         await observeRemote(event.hlc);
         const order = projecting ? classify(event) : null;
@@ -725,8 +773,24 @@ export function createReadModelProjector(ctx) {
     return newest;
   }
 
+  // Unreadable data is left as it is: a newer version wrote it, or someone can still rescue it.
+  async function loadModule(db, { scope, snapshotKey, persistKey, decodeState }) {
+    const snapshot = await db.get(SNAPSHOTS_STORE, snapshotKey);
+    const view = decodeState(await db.get(KV_STORE, persistKey));
+    const failed = [view, decodeState(snapshot?.payload?.modules?.[scope])].find((decoded) => decoded.kind !== 'valid');
+    if (!failed) {
+      state.modules[scope] = view.value;
+      return;
+    }
+    state.pausedScopes.add(scope);
+    if (failed.kind === 'unsupported') console.warn(`[Kanvana] The ${scope} data on this device was saved by a newer version, so it is left untouched.`);
+    else console.error(`[Kanvana] The ${scope} data on this device can't be read, so it is left untouched: ${failed.reason}`);
+  }
+
   async function load() {
     const db = await openStore();
+    state.pausedScopes.clear();
+    for (const projection of registeredProjections()) await loadModule(db, projection);
     state.boards = safeParseArray(await db.get(KV_STORE, boardsKey)) || [];
     state.globalSettings = normalizeGlobalSettings(await db.get(KV_STORE, globalSettingsKey));
     state.timeTracking = createTimeTrackingState(await db.get(KV_STORE, timeTrackingKey));
@@ -738,11 +802,15 @@ export function createReadModelProjector(ctx) {
       for (const slice of VIEW_SLICES) state[slice][board.id] = (await loadSlice(board.id, slice)) ?? null;
       state.taskTombstones[board.id] = (await loadSlice(board.id, 'taskTombstones')) ?? [];
     }
-    for (const key of [...state.boards.map((board) => board.id), GLOBAL_SNAPSHOT_KEY, TIMETRACKING_SNAPSHOT_KEY]) {
+    for (const key of [...state.boards.map((board) => board.id), GLOBAL_SNAPSHOT_KEY, TIMETRACKING_SNAPSHOT_KEY, ...readableModuleKeys()]) {
       state.appliedEventIds[key] = (await loadSlice(key, 'appliedEventIds')) ?? [];
       state.snapshotAppliedIds[key] = (await loadSnapshot(key))?.state.appliedEventIds ?? new Set();
     }
     state.newestAppliedHlc = await loadNewestAppliedHlc(db);
+  }
+
+  function readableModuleKeys() {
+    return registeredProjections().filter(({ scope }) => !state.pausedScopes.has(scope)).map(({ snapshotKey }) => snapshotKey);
   }
 
   // ── Reads: queued catch-up events are applied first, so a read never sees a stale board.
@@ -765,6 +833,11 @@ export function createReadModelProjector(ctx) {
 
   function timeTracking() {
     return createTimeTrackingState(state.timeTracking);
+  }
+
+  // Null when the module's stored data can't be read by this version.
+  function moduleState(scope) {
+    return state.pausedScopes.has(scope) ? null : state.modules[scope] ?? null;
   }
 
   function cachedTasks(boardId) {
@@ -805,7 +878,7 @@ export function createReadModelProjector(ctx) {
   return {
     // Storage's side: loading, reads, and the writes no event carries.
     load, startProjecting, reset, addBoard, removeBoard,
-    boards, board, globalSettings: loadGlobalSettings, timeTracking, cachedTasks, cacheTasks,
+    boards, board, globalSettings: loadGlobalSettings, timeTracking, moduleState, cachedTasks, cacheTasks,
     writeBoardSettings, refreshBoardSettings,
     // Ingest's side: applying admitted events, and the reads admission needs.
     apply, applyRemoteBatch, applyStored, commitTogether, adoptSnapshot, rebuildAfterPeerAdoption, missedEvents, isProjecting

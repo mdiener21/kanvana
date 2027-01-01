@@ -30,6 +30,7 @@ function mountPage(html) {
 const PAGES = [
   { html: 'index.html', entry: '../../src/kanban.js', args: [{ mountAuthUi: true }], onLoad: () => document.dispatchEvent(new Event('DOMContentLoaded')) },
   { html: 'timetracking.html', entry: '../../src/modules/timetracking.js', args: [] },
+  { html: 'crm.html', entry: '../../src/modules/crm/page.ts', args: [] },
   { html: 'calendar.html', entry: '../../src/modules/calendar.js', args: [] },
   { html: 'reports.html', entry: '../../src/modules/reports.js', args: [] },
 ];

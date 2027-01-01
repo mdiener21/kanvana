@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Kanvana CRM">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://pb.kanvana.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>Kanvana — CRM</title>
+  <link rel="stylesheet" href="styles/index.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#3b82f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Kanvana">
+</head>
+<body>
+  <div class="tt-shell crm-shell" id="tt-shell">
+    <!-- Top bar -->
+    <header class="tt-topbar" role="banner">
+      <a class="tt-topbar-logo" href="./index.html" aria-label="Kanvana home">
+        <span data-lucide="square-kanban" class="tt-icon-24" aria-hidden="true"></span>
+        Kanvana
+      </a>
+      <span class="tt-topbar-title">CRM</span>
+      <div class="tt-topbar-spacer"></div>
+      <button id="theme-toggle-btn" class="tt-theme-btn" type="button" aria-pressed="false" aria-label="Toggle dark mode">
+        <span data-lucide="moon" class="tt-icon-18" aria-hidden="true"></span>
+      </button>
+      <a class="tt-topbar-back" href="./index.html" aria-label="Back to Board">
+        <span data-lucide="arrow-left" class="tt-icon-14" aria-hidden="true"></span>
+        <span class="tt-topbar-back-label">Back to Board</span>
+      </a>
+    </header>
+
+    <!-- Sidebar -->
+    <nav id="tt-sidebar" class="tt-sidebar" aria-label="CRM navigation">
+      <a class="tt-nav-btn" href="#overview" aria-current="false">
+        <span data-lucide="layout-grid" aria-hidden="true"></span>
+        <span class="tt-nav-label">Overview</span>
+      </a>
+      <a class="tt-nav-btn" href="#accounts" aria-current="false">
+        <span data-lucide="building" aria-hidden="true"></span>
+        <span class="tt-nav-label">Accounts</span>
+      </a>
+      <a class="tt-nav-btn" href="#pipeline" aria-current="false">
+        <span data-lucide="kanban" aria-hidden="true"></span>
+        <span class="tt-nav-label">Pipeline</span>
+      </a>
+      <a class="tt-nav-btn" href="#tasks" aria-current="false">
+        <span data-lucide="list-checks" aria-hidden="true"></span>
+        <span class="tt-nav-label">Tasks</span>
+      </a>
+      <a class="tt-nav-btn" href="#settings" aria-current="false">
+        <span data-lucide="settings" aria-hidden="true"></span>
+        <span class="tt-nav-label">Settings</span>
+      </a>
+    </nav>
+
+    <!-- Main content -->
+    <main class="tt-main crm-main" id="tt-main" aria-label="CRM content"></main>
+  </div>
+
+  <script type="module" src="./modules/crm/page.ts"></script>
+  <script type="module" src="./modules/pwa.js"></script>
+</body>
+</html>

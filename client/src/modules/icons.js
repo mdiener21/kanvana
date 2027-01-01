@@ -53,7 +53,11 @@ import {
   Folder,
   PanelLeftClose,
   PanelLeftOpen,
-  Copy
+  Copy,
+  Handshake,
+  Building,
+  Check,
+  Mail
 } from 'lucide';
 
 // Map of all icons used in the app (PascalCase keys for createIcons)
@@ -107,7 +111,11 @@ const icons = {
   Folder,
   PanelLeftClose,
   PanelLeftOpen,
-  Copy
+  Copy,
+  Handshake,
+  Building,
+  Check,
+  Mail
 };
 
 /**
