@@ -172,12 +172,17 @@ export function accountRows(state: CrmState, filter: AccountFilter = {}): Accoun
     if (accountId && date && date > (lastActivity.get(accountId) ?? '')) lastActivity.set(accountId, date);
   }
   // The opportunity furthest along that is still open stands for the account, else its latest closed one.
+  // A parked one counts as less than any active one.
   const stages = new Map<string, Stage>();
-  const weight = (stage: Stage) => (STAGE_GROUP[stage] === 'Won' || STAGE_GROUP[stage] === 'Lost' ? -1 : STAGES.indexOf(stage));
-  for (const { accountId, stage } of recordsOf(state, 'opportunity')) {
+  const weight = (stage: Stage) => {
+    if (stage === 'Won' || stage === 'Lost') return -1;
+    return stage === 'Nurture' ? STAGES.indexOf('Contacted') - 0.5 : STAGES.indexOf(stage);
+  };
+  const oldestFirst = recordsOf(state, 'opportunity').sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  for (const { accountId, stage } of oldestFirst) {
     if (!accountId || !stage) continue;
     const current = stages.get(accountId);
-    if (!current || weight(stage) > weight(current)) stages.set(accountId, stage);
+    if (!current || weight(stage) >= weight(current)) stages.set(accountId, stage);
   }
 
   const words = fold(filter.text ?? '').split(/\s+/).filter(Boolean);

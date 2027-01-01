@@ -126,18 +126,22 @@ export function createCrm({ readState, emit, commitTogether, subscribe, newId, t
     if (!parsed.ok) return parsed;
     const changed = Object.fromEntries(Object.entries(parsed.value).filter(([key, value]) => value !== current[key]));
     if (Object.keys(changed).length === 0) return { ok: true, value: record };
+    const list = Object.hasOwn(changed, 'accountId') ? listReferences(state, kind, id) : '';
+    if (list) return fail('CONFLICT', `${recordTitle(state, kind, record)} is still linked to ${list} of its account. Change those first.`, 'accountId');
     emitFor(`crm_${kind}.updated`, id, { fields: changed });
     return readBack(kind, id);
   }
+
+  const listReferences = (state: CrmState, kind: EntityKind, id: string) => referencesTo(state, kind, id)
+    .map((user) => `${user.count} ${(user.count === 1 ? entityDef(user.kind).label : entityDef(user.kind).plural).toLowerCase()}`).join(', ');
 
   function remove(kind: EntityKind, id: string): Result<null> {
     const state = readState();
     if (!state) return UNAVAILABLE;
     const record = findRecord(state, kind, id);
     if (!record) return fail('NOT_FOUND', `That ${entityDef(kind).label.toLowerCase()} no longer exists.`);
-    const users = referencesTo(state, kind, id);
-    if (users.length > 0) {
-      const list = users.map((user) => `${user.count} ${(user.count === 1 ? entityDef(user.kind).label : entityDef(user.kind).plural).toLowerCase()}`).join(', ');
+    const list = listReferences(state, kind, id);
+    if (list) {
       return fail('CONFLICT', `${recordTitle(state, kind, record)} is still linked to ${list}. ${kind === 'account' ? 'Set its lifecycle to Inactive instead, or delete those first.' : 'Delete or change those first.'}`);
     }
     emitFor(`crm_${kind}.deleted`, id, {});
@@ -153,13 +157,19 @@ export function createCrm({ readState, emit, commitTogether, subscribe, newId, t
     const earlier = recordsOf(state, 'activity').filter((activity) => activity.accountId === input.accountId
       && activity.type === 'Email' && activity.direction === 'Outbound' && activity.date !== null && activity.date <= sentOn
       && (activity.contactId ?? null) === (input.contactId ?? null) && (activity.opportunityId ?? null) === (input.opportunityId ?? null));
-    // A series older than the whole schedule is over, so this email starts a new one.
-    const inSeries = earlier.map((activity) => activity.date as string)
-      .filter((date) => addBusinessDays(date, followUpDays.at(-1) ?? 0) >= sentOn).sort();
-    const step = inSeries.length + 1;
+    let firstSentOn = sentOn;
+    let step = 0;
+    for (const date of [...earlier.map((activity) => activity.date as string).sort(), sentOn]) {
+      // A series older than the whole schedule is over, so the next email starts a new one.
+      if (step === 0 || addBusinessDays(firstSentOn, followUpDays.at(-1) ?? 0) < date) {
+        firstSentOn = date;
+        step = 0;
+      }
+      step += 1;
+    }
     const days = followUpDays[step];
     if (days === undefined) return null;
-    const planned = addBusinessDays(inSeries[0] ?? sentOn, days);
+    const planned = addBusinessDays(firstSentOn, days);
     // A late email pushes the rest back rather than making the next one due at once.
     const gap = days - (followUpDays[step - 1] ?? 0);
     const earliest = addBusinessDays(sentOn, Math.min(gap, 5));

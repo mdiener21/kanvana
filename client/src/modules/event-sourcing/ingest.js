@@ -1,5 +1,6 @@
 // The single entry point of the event log (#177): admits events, which the Read Model then applies; ordering rules: CONTEXT.md §9.
 
+import { isLocalOnlyScope } from '../../core/registry.ts';
 import { SNAPSHOT_ADOPTED, emit } from '../events.js';
 import { getDbRef, EVENTS_STORE } from '../idb-store.js';
 import { compareHlc } from './hlc.js';
@@ -16,7 +17,7 @@ const loggedDrops = new Set();
 
 const STORAGE_SIDE = [
   'load', 'startProjecting', 'reset', 'addBoard', 'removeBoard', 'boards', 'board', 'globalSettings', 'timeTracking',
-  'cachedTasks', 'cacheTasks', 'writeBoardSettings', 'refreshBoardSettings'
+  'moduleState', 'cachedTasks', 'cacheTasks', 'writeBoardSettings', 'refreshBoardSettings'
 ];
 
 // Storage gets its reads and the writes no event carries, always on ingest's Read Model, so the two never differ.
@@ -37,6 +38,7 @@ function target() {
 
 // Local events project before this returns (ADR-0005 instant UI); the promise settles once persisted, or rebuilt if late.
 export function ingestEvent(input, { origin = EVENT_ORIGIN.LOCAL, receivedAt } = {}) {
+  if (origin === EVENT_ORIGIN.REMOTE && isLocalOnlyScope(input?.scope)) return Promise.resolve();
   const event = validateEvent(input);
   if (!event) return Promise.resolve();
   if (origin === EVENT_ORIGIN.REMOTE) return ingestRemote(event, receivedAt);
@@ -51,6 +53,7 @@ export function commitTogether(mutation) {
 // Catch-up's path: validated and sorted once; resolves to the events not stored before, for its watermark.
 export async function ingestRemoteBatch(items) {
   const valid = items
+    .filter(({ event }) => !isLocalOnlyScope(event?.scope))
     .map(({ event, receivedAt }) => ({ event: validateEvent(event), receivedAt }))
     .filter(({ event }) => event)
     .sort((a, b) => compareHlc(a.event.hlc, b.event.hlc));

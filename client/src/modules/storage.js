@@ -547,6 +547,11 @@ export function loadTimeTracking() {
 }
 
 
+// An optional application's state (#389); null when this version can't read what is stored.
+export function loadModuleState(scope) {
+  return readModel.moduleState(scope);
+}
+
 // Tests that check what the reducer stored read it here: live items as stored, not normalised.
 export function _loadStoredBoardForTesting(boardId) {
   const { tasks, columns, labels, settings } = readModel.board(boardId);

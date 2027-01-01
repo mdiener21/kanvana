@@ -5,6 +5,8 @@ import type { CrmSettings, EntityKind, FieldDef, ScoreField, Stage } from './sch
 export type Parsed = { ok: true; value: string | number | null } | { ok: false; message: string };
 
 const MAX_TEXT = 20_000;
+// Ten years; dates are counted day by day, so a huge number would freeze the page.
+const MAX_FOLLOW_UP_DAYS = 2_600;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/;
 const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
@@ -100,7 +102,7 @@ export function cleanSettings(raw: unknown): Partial<CrmSettings> {
     clean.scoreMax = Object.fromEntries(SCORE_FIELDS.map((field) => [field, isAmount(given[field]) ? given[field] : DEFAULT_SETTINGS.scoreMax[field]])) as Record<ScoreField, number>;
   }
   if (Array.isArray(raw.followUpDays) && raw.followUpDays.length > 0 && raw.followUpDays.every((day, index, days) => (
-    Number.isInteger(day) && (index === 0 ? day === 0 : day > days[index - 1])
+    Number.isInteger(day) && day <= MAX_FOLLOW_UP_DAYS && (index === 0 ? day === 0 : day > days[index - 1])
   ))) clean.followUpDays = [...raw.followUpDays];
   return clean;
 }

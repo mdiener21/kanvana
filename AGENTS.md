@@ -25,7 +25,8 @@ The code is the source of truth. When a doc disagrees with the code, trust the c
 ## Layout
 
 ```
-client/src/kanban.js        entry point; index/reports/calendar/timetracking.html are the pages
+client/src/kanban.js        entry point; index/reports/calendar/timetracking/crm.html are the pages
+client/src/core/            contracts and registry of optional modules (TypeScript)
 client/src/modules/         feature modules; event-sourcing/ holds HLC, ingest, projector, sync
 client/tests/               unit/, dom/, e2e/, pwa/, performance/, mocks/ (MSW), fixtures/
 backend/                    PocketBase Dockerfile, pb_migrations/, pb_hooks/
@@ -39,6 +40,7 @@ Run from `client/` (scripts in `client/package.json`):
 ```bash
 npm run dev            # http://localhost:3000, no backend: the app runs local-only
 npm run lint
+npm run typecheck      # the TypeScript parts: src/core and src/modules/crm
 npm test               # unit + dom + e2e + pwa; run before opening a PR
 npm run test:unit      # or test:dom, test:e2e, test:pwa
 npm run test:perf      # Chromium perf suite on the production build; CI runs it, npm test does not

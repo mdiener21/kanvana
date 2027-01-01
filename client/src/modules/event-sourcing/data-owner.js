@@ -1,7 +1,8 @@
 // Data Owner (ADR-0006, #221): the sync session runs checkDataOwner on every new sign-in, before any network work.
 
+import { installedModules, isLocalOnlyScope } from '../../core/registry.ts';
 import { alertDialog, confirmDialog } from '../dialog.js';
-import { claimDataOwner, clearFirstPullPending, closeStore, flushPendingPersists, getDataOwner, getUnsyncedEvents, isFirstPullPending, onDataReplaced, replaceLocalData } from '../idb-store.js';
+import { claimDataOwner, clearFirstPullPending, closeStore, flushPendingPersists, getDataOwner, getUnsyncedEvents, isFirstPullPending, KV_STORE, onDataReplaced, openStore, replaceLocalData } from '../idb-store.js';
 import { publishDeferredDefaultBoard } from '../storage.js';
 import { getUser, isAuthenticated, logoutUser } from '../sync.js';
 import { clearLastUsedProjectId } from '../timetracking-settings.js';
@@ -63,12 +64,43 @@ function changesLabel(count) {
   return `${count} unsynced ${count === 1 ? 'change' : 'changes'}`;
 }
 
-function askToDiscard(count) {
+// Read from the store, since events already folded into a snapshot are gone; data this version can't read counts as data.
+async function hasStoredContent({ persistKey, decodeState, initialState }) {
+  const db = await openStore();
+  const decoded = decodeState(await db.get(KV_STORE, persistKey));
+  return decoded.kind !== 'valid' || JSON.stringify(decoded.value) !== JSON.stringify(initialState());
+}
+
+// What a wipe destroys: changes the server lacks, and the names of applications whose data was never meant to reach it.
+async function findLocalLoss() {
+  const events = await getUnsyncedEvents();
+  const modules = [];
+  for (const { manifest, projection } of installedModules) {
+    if (!projection || !isLocalOnlyScope(projection.scope)) continue;
+    const hasEvents = events.some((event) => event.scope === projection.scope);
+    if (hasEvents || await hasStoredContent(projection)) modules.push(manifest.name);
+  }
+  return { modules, unsynced: events.filter((event) => !isLocalOnlyScope(event.scope)).length, storedUnsynced: events.length };
+}
+
+function askToDiscard({ unsynced, modules }) {
   const name = getUser()?.email || getUser()?.name || 'this account';
+  const moduleData = `${modules.join(' and ')} data`;
+  const lost = [unsynced > 0 && changesLabel(unsynced), modules.length > 0 && moduleData].filter(Boolean).join(' and ');
+  const unsyncedText = `This browser holds ${changesLabel(unsynced)} from the account that used it last. They have not reached the server.`;
+  const moduleText = `This browser holds ${moduleData} from the account that used it last. It exists only on this device, so signing back in can't recover it.`;
+  const after = modules.length > 0
+    ? `Cancel signs you out and keeps everything, so you can download a backup of the ${moduleData} first.`
+    : 'Cancel signs you out and keeps them, so that account can sign in and send them.';
   return confirmDialog({
-    title: 'Discard unsynced changes?',
-    message: `This browser holds ${changesLabel(count)} from the account that used it last. They have not reached the server. Continuing as ${name} permanently deletes them. Cancel signs you out and keeps them, so that account can sign in and send them.`,
-    confirmText: `Discard ${changesLabel(count)} and continue`,
+    title: unsynced > 0 ? 'Discard unsynced changes?' : `Delete ${moduleData}?`,
+    message: [
+      unsynced > 0 && unsyncedText,
+      modules.length > 0 && moduleText,
+      `Continuing as ${name} permanently deletes ${unsynced > 0 && modules.length === 0 ? 'them' : lost}.`,
+      after
+    ].filter(Boolean).join(' '),
+    confirmText: `${unsynced > 0 ? 'Discard' : 'Delete'} ${lost} and continue`,
     cancelText: 'Cancel',
     destructive: true,
   });
@@ -83,13 +115,14 @@ async function settleAccountSwitch(userId) {
   }
   await waitForStoppedPull();
   await flushLocalWrites();
-  let unsynced = (await getUnsyncedEvents()).length;
   let result = { replaced: false };
   while (!result.replaced) {
-    if (unsynced > 0) {
+    // Another tab may have queued more than was agreed to, so this is read again each time.
+    const loss = await findLocalLoss();
+    if (loss.storedUnsynced > 0 || loss.modules.length > 0) {
       // A prompt in a tab the user is not looking at would leave them waiting on nothing.
       if (document.visibilityState === 'hidden') return WAIT_UNTIL_VISIBLE;
-      const discard = await askToDiscard(unsynced);
+      const discard = await askToDiscard(loss);
       if (signedInUserId() !== userId) return false;
       if (!discard) {
         logoutUser();
@@ -98,8 +131,7 @@ async function settleAccountSwitch(userId) {
     }
     clearLastUsedProjectId();
     await flushLocalWrites();
-    result = await replaceLocalData({ ownerId: userId, maxUnsynced: unsynced, keepKvKeys: KV_KEYS_KEPT_ON_WIPE });
-    unsynced = result.unsynced; // another tab queued more than was agreed to: ask again
+    result = await replaceLocalData({ ownerId: userId, maxUnsynced: loss.storedUnsynced, keepKvKeys: KV_KEYS_KEPT_ON_WIPE });
   }
   _channel?.postMessage('wiped');
   reloadPage();

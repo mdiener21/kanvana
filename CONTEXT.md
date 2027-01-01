@@ -156,6 +156,7 @@ The storage layer is split into three modules:
 | `kanbanActiveBoardId` | Active board ID string |
 | `kanvana:settings:global` | Global (cross-board) settings object |
 | `kanvana:hlc:node` | Persisted Hybrid Logical Clock node id |
+| `kanvana:crm` | CRM projection (`records` by kind, `settings`); local-only, see [ADR-0010](docs/adr/0010-local-only-module-scopes.md) |
 | `kanvana:timetracking` | Time-tracking projection (`customers` / `projects` / `timeEntries`, plus `tombstones` of deleted customers / projects) |
 | `kanvana:sync:lastSeenHlc:{scope}` | Per-scope catch-up watermark (`{boardId}`, `__global__` or `__timetracking__`) |
 | `kanvana:dataOwner` | Id of the account local data belongs to (§4 Data Owner); absent until the first sign-in |
@@ -415,6 +416,9 @@ Development runs without a service worker. Production lifecycle tests run with `
 | `utils.js` | `generateUUID()` and other pure utilities |
 | `constants.js` | Domain constants: priorities, column roles, keybindings |
 | `impressum.js` | Impressum/legal page |
+| `core/registry.ts` | Installed optional modules (manifest + Projection) and lookups by scope and snapshot key. No storage or UI imports, so the reducer and sync engine can use it |
+| `core/enabled-modules.ts` | Which modules this device shows (`localStorage` `kanvana:modules`); never affects event handling |
+| `crm/` | CRM module (TypeScript): `schema.ts` data model, `projection.ts` events and reducer, `queries.ts` views, `api.ts` `createCrm(port)` commands, `workbook.ts` / `backup.ts` files, `ui/` pages. Adapter: `store.ts` |
 | `timetracking-model.js` | Pure Time Tracking rules over `{ customers, projects, timeEntries }`: lookups (`customerById`, `projectById`), active/in-use rules, validation, Work week, prefill. Shared with `reducer.js`; no storage or emitter |
 | `timetracking-api.js` | `createTimeTracking(port)` — the per-page Time Tracking interface: state, settings, prefs, device prefs, commands (emit events), `subscribe`. Adapters: `timetracking-api-storage.js` (storage + emitter, the app) and `tests/fixtures/time-tracking.js` (real reducer, tests) |
 | `timetracking-{tracker,ui,reports-panel,settings-panel}.js` | Time Tracking panels. Each takes the injected `timeTracking` interface and never reads storage or the emitter; only the page shell `mountTimeTracking()` creates the storage adapter |
@@ -663,6 +667,8 @@ handler replays both shapes.
 events are persisted to the `events` IDB store with a `synced` flag; on PocketBase they live in the
 `events` collection (`payload`/`board`-text/`hlc`/`scope`/`entity_id`). `scope` is `board`, `global` or
 `timetracking`; the last two are board-less and are snapshotted under `__global__` / `__timetracking__`.
+A registered module adds its own board-less scope (`crm`, `__crm__`) and decodes its own event types. A
+`local-only` scope never reaches the server in either direction ([ADR-0010](docs/adr/0010-local-only-module-scopes.md)).
 
 ### Actor Model
 

@@ -21,7 +21,8 @@ export default defineConfig({
         reports: 'src/reports.html',
         calendar: 'src/calendar.html',
         impressum: 'src/impressum.html',
-        timetracking: 'src/timetracking.html'
+        timetracking: 'src/timetracking.html',
+        crm: 'src/crm.html'
       },
       output: {
         manualChunks(id) {
@@ -42,7 +43,7 @@ export default defineConfig({
   },
   // Relative to root: the scanner resolves rollupOptions.input against 'src' and finds no pages.
   optimizeDeps: {
-    entries: ['index.html', 'reports.html', 'calendar.html', 'impressum.html', 'timetracking.html']
+    entries: ['index.html', 'reports.html', 'calendar.html', 'impressum.html', 'timetracking.html', 'crm.html']
   },
   server: {
     port: 3000,

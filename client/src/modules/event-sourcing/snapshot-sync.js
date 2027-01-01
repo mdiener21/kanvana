@@ -5,11 +5,14 @@
 // snapshots per board), then server-side event GC (delete events covered by the
 // snapshot HLC). Race-on-write: highest HLC wins, losers discarded (PRD #23).
 
+import { isLocalOnlyScope } from '../../core/registry.ts';
 import { getPb, isAuthenticated, getUser } from '../sync.js';
 import { getDataOwner } from '../idb-store.js';
 import { compareHlc } from './hlc.js';
-import { serializeState, GLOBAL_SNAPSHOT_KEY, isOlderThanGraceWindow, loadSnapshot, scopeForSnapshotKey, setAfterSnapshotSaved } from './snapshot.js';
-import { createProjectionState } from '../reducer.js';
+import {
+  acceptsRemoteSnapshot, serializeState, GLOBAL_SNAPSHOT_KEY, isOlderThanGraceWindow, loadSnapshot, restoreState, scopeForSnapshotKey,
+  setAfterSnapshotSaved
+} from './snapshot.js';
 import { EVENT_SCOPE } from '../constants.js';
 
 let _uploadGeneration = 0;
@@ -64,6 +67,7 @@ async function gzipJson(obj) {
 }
 
 export async function uploadSnapshot(key, state, hlc) {
+  if (isLocalOnlyScope(scopeForSnapshotKey(key))) return { skipped: 'local-only' };
   if (!isAuthenticated()) return { skipped: 'unauth' };
 
   const pb = getPb();
@@ -158,6 +162,7 @@ export async function downloadAllSnapshots() {
   for (const record of records) {
     if (!record.hlc) continue;
     const key = record.board_id || GLOBAL_SNAPSHOT_KEY;
+    if (!acceptsRemoteSnapshot(key)) continue;
     const current = winners.get(key);
     if (!current || compareHlc(record.hlc, current.hlc) > 0) winners.set(key, record);
   }
@@ -179,11 +184,8 @@ async function inflate(pb, record) {
   const body = await gunzipJson(await response.arrayBuffer());
   if (!body) return null;
 
-  return { hlc: record.hlc, state: createProjectionState({
-    ...body,
-    appliedEventIds: new Set(Array.isArray(body.appliedEventIds) ? body.appliedEventIds : []),
-    taskTombstones: new Set(Array.isArray(body.taskTombstones) ? body.taskTombstones : [])
-  }) };
+  const state = restoreState(body);
+  return state && { hlc: record.hlc, state };
 }
 
 export function startSnapshotSync() {

@@ -80,7 +80,10 @@ function withRecords(state: CrmState, kind: EntityKind, records: Readonly<Record
 }
 
 function reduce(state: CrmState, event: CrmEvent): CrmState {
-  if (event.type === 'crm_settings.updated') return { ...state, settings: { ...state.settings, ...event.payload.settings } };
+  if (event.type === 'crm_settings.updated') {
+    const settings = { ...state.settings, ...event.payload.settings };
+    return JSON.stringify(settings) === JSON.stringify(state.settings) ? state : { ...state, settings };
+  }
   const match = RECORD_EVENTS.get(event.type);
   if (!match) return state;
   const { kind, verb } = match;
@@ -95,7 +98,11 @@ function reduce(state: CrmState, event: CrmEvent): CrmState {
     });
   }
   if (!current) return state;
-  if (verb === 'updated') return withRecords(state, kind, { ...records, [id]: { ...current, ...event.payload.fields, updatedAt: event.at } });
+  if (verb === 'updated') {
+    const values = current as unknown as Fields;
+    if (Object.entries(event.payload.fields ?? {}).every(([key, value]) => value === values[key])) return state;
+    return withRecords(state, kind, { ...records, [id]: { ...current, ...event.payload.fields, updatedAt: event.at } });
+  }
   const { [id]: _deleted, ...rest } = records;
   return withRecords(state, kind, rest);
 }

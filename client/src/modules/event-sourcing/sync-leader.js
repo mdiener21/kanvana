@@ -1,5 +1,6 @@
 // Sync leader (#222): only the holder of a Web Lock runs the session's network side; tabs follow it over a BroadcastChannel.
 
+import { registeredProjections } from '../../core/registry.ts';
 import { EVENT_SCOPE } from '../constants.js';
 import { BOARD_SETTINGS_WRITTEN, EVENTS_STORED, PEER_SYNC_CHANGED, SNAPSHOT_ADOPTED, emit, off, on } from '../events.js';
 import { flushPendingPersists } from '../idb-store.js';
@@ -11,7 +12,7 @@ import { getSyncSessionState, POCKETBASE_NETWORK, SESSION_STATE, setLeaderSessio
 
 const LOCK_NAME = 'kanvana:sync-leader';
 const CHANNEL_NAME = 'kanvana:sync';
-const BOARDLESS_SCOPES = [EVENT_SCOPE.GLOBAL, EVENT_SCOPE.TIMETRACKING];
+const BOARDLESS_SCOPES = [EVENT_SCOPE.GLOBAL, EVENT_SCOPE.TIMETRACKING, ...registeredProjections().map((projection) => projection.scope)];
 
 const MESSAGE = Object.freeze({
   EVENTS_STORED: 'events-stored',

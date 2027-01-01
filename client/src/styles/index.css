@@ -26,6 +26,7 @@
 @import './components/auth.css';
 @import './components/pwa.css';
 @import './components/timetracking.css';
+@import './components/crm.css';
 
 /* Responsive overrides (must come last) */
 @import './responsive.css';

@@ -6,7 +6,8 @@ covers the code itself. Each rule names the existing helper to reach for, so new
 
 ## Language and modules
 
-- Plain JavaScript ES modules in `client/src`. Tests are mostly TypeScript; a few E2E specs are `.js`.
+- Plain JavaScript ES modules in `client/src`, except `core/` and optional modules (`modules/crm/`), which are
+  strict TypeScript with explicit `.ts` import extensions (`npm run typecheck`). Tests are `.js` or `.ts`.
 - **Named exports only.** Modules export functions and constants; no default exports, no classes.
   Stateful pieces are factory functions returning an object (`createReadModelProjector()`).
 - File names are kebab-case and grouped by feature prefix (`timetracking-*.js`, `event-sourcing/*`).

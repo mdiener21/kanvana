@@ -7,6 +7,7 @@ import { showEditModal } from './modules/modals.js';
 import { importTasks } from './modules/importexport.js';
 import { initializeBoardsUI } from './modules/boards.js';
 import { initializeSettingsUI } from './modules/settings.js';
+import { initializeModuleSettings } from './modules/module-settings.js';
 import { initializeNotifications } from './modules/notifications.js';
 import { ensureBoardsInitialized, setActiveBoardId } from './modules/storage.js';
 import { bootPage } from './modules/page-boot.js';
@@ -112,6 +113,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Settings (per-board)
   initializeSettingsUI();
+  initializeModuleSettings();
   initializeSwimLaneControls(() => renderBoard());
 
   // Board-level filter (labels, title, description)
