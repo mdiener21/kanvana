@@ -73,7 +73,7 @@ export function opportunityGroup(group: GroupContext): HTMLElement {
 }
 
 const phoneHref = (phone: string) => `tel:${(phone.split(/[,;]/)[0] ?? '').replace('(0)', '').replace(/[^\d+]/g, '')}`;
-const mailHref = (email: string) => `mailto:${encodeURIComponent(email).replace('%40', '@')}`;
+const mailHref = (email: string) => `mailto:${email.split('@').map(encodeURIComponent).join('@')}`;
 
 export function contactGroup(group: GroupContext): HTMLElement {
   return recordGroup(group, 'Contacts', 'contact', group.related.contact, 'No contact yet.', (contact) => {
