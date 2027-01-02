@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Backend: PocketBase upgraded from 0.43.1 to 0.44.0, and its base image is now pinned to that version.
+
 ## [3.4.32] - 2026-12-27
 
 ### Changed
